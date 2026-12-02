@@ -446,7 +446,7 @@ const RUBROS=["Kiosco","Despensa","Almacén","Pizzería","Autoservicio","Bar","P
 const ZONAS=["CABA Centro","CABA Norte","CABA Sur","GBA Norte","GBA Sur","GBA Oeste","GBA Este"];
 const ESTADOS_P=["Por contactar","Contactado","En negociación","Descartado"];
 const ENVASES=["PET","Barril","Lata"];
-const APP_BUILD="26-nov-2026 · 10:40";
+const APP_BUILD="2-dic-2026 · 11:00";
 // Categorías de producto (cerveza, fernet, etc.): la lista se edita en Configuración y cada producto guarda su categoría como texto.
 const CATEGORIAS_INIT=["Cerveza","Fernet","Otros"];
 const SIN_CATEGORIA="Sin categoría";
@@ -3661,6 +3661,52 @@ function SpeechPicker({open,onClose,speeches,telefono,nombre}){
   );
 }
  
+// ── Nota de crédito (cliente o proveedor): resta de la cuenta corriente, aplicada a los comprobantes más viejos ──
+const MEDIO_NC="Nota de crédito";
+function PanelNotaCredito({entidad,esProveedor,onUpdate,onDone}){
+  const saldo=esProveedor?saldoProveedor(entidad):saldoCliente(entidad);
+  const[monto,setMonto]=useState("");
+  const[fecha,setFecha]=useState(hoyISO());
+  const[nro,setNro]=useState("");
+  const[motivo,setMotivo]=useState("");
+  const excede=(Number(monto)||0)>saldo+0.005;
+  const montoNum=Math.min(R2(Number(monto)||0),Math.max(0,saldo));
+  const confirmar=()=>{
+    if(!montoNum||montoNum<=0)return;
+    const nota=`Nota de crédito${nro.trim()?" N° "+nro.trim():""}${motivo.trim()?" · "+motivo.trim():""}`;
+    onUpdate(esProveedor?aplicarPagoAProveedor(entidad,montoNum,{medioPago:MEDIO_NC,nota,fecha}):aplicarCobroACliente(entidad,montoNum,{medioPago:MEDIO_NC,nota,fecha}));
+    onDone&&onDone();
+  };
+  return(
+    <div style={{background:"#fff",border:`1px solid ${AM}66`,borderRadius:10,padding:14}}>
+      <div style={{fontSize:15,fontWeight:700,color:CR,marginBottom:4}}>📝 Nota de crédito {esProveedor?"del proveedor":"al cliente"}</div>
+      <div style={{fontSize:13,color:MU,marginBottom:10,lineHeight:1.4}}>Resta de la cuenta corriente, aplicándose a los comprobantes más viejos. No cuenta como plata {esProveedor?"pagada":"cobrada"}.</div>
+      <div style={{marginBottom:8}}><Lbl t="Importe de la nota de crédito"/>
+        <input type="number" step="any" inputMode="decimal" value={monto} onChange={e=>setMonto(e.target.value)} placeholder={`Deuda actual: ${fmtARS(saldo)}`} autoFocus/>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginBottom:8}}>
+        <div><Lbl t="Fecha"/><input type="date" value={fecha} max={hoyISO()} onChange={e=>setFecha(e.target.value||hoyISO())}/></div>
+        <div><Lbl t="N° de NC (opcional)"/><input value={nro} onChange={e=>setNro(e.target.value)} placeholder="Ej: 0001-00000123"/></div>
+      </div>
+      <div style={{marginBottom:10}}><Lbl t="Motivo (opcional)"/><input value={motivo} onChange={e=>setMotivo(e.target.value)} placeholder="Ej: devolución de barriles, error de precio..."/></div>
+      {excede&&<div style={{fontSize:13,color:"#C62828",fontWeight:700,marginBottom:8}}>⚠ La deuda es {fmtARS(saldo)}: se registra ese importe como máximo.</div>}
+      {montoNum>0&&<div style={{fontSize:14,color:MU,marginBottom:10}}>Descuenta <strong style={{color:G}}>{fmtARS(montoNum)}</strong> · Deuda resultante: <strong style={{color:"#C62828"}}>{fmtARS(Math.max(0,saldo-montoNum))}</strong></div>}
+      <div style={{display:"flex",gap:8}}>
+        <button onClick={onDone} style={{flex:1,padding:"10px 0",borderRadius:10,background:"none",border:`1px solid ${BO}`,color:MU,fontSize:16,fontWeight:600,cursor:"pointer"}}>Cancelar</button>
+        <button onClick={confirmar} disabled={!montoNum||montoNum<=0} style={{flex:2,padding:"10px 0",borderRadius:10,background:AM,color:"#fff",border:"none",fontSize:16,fontWeight:700,cursor:"pointer",opacity:!montoNum||montoNum<=0?0.4:1}}>✓ Registrar nota de crédito</button>
+      </div>
+    </div>
+  );
+}
+function BotonNotaCredito({entidad,esProveedor,onUpdate}){
+  const[abierto,setAbierto]=useState(false);
+  const saldo=esProveedor?saldoProveedor(entidad):saldoCliente(entidad);
+  if(saldo<=0)return null;
+  return abierto
+    ?<div style={{marginTop:8}}><PanelNotaCredito entidad={entidad} esProveedor={esProveedor} onUpdate={onUpdate} onDone={()=>setAbierto(false)}/></div>
+    :<button onClick={()=>setAbierto(true)} style={{width:"100%",marginTop:8,padding:"11px 0",borderRadius:10,background:AM+"15",color:AM,border:`1px solid ${AM}55`,fontSize:15,fontWeight:700,cursor:"pointer"}}>📝 Nota de crédito</button>;
+}
+
 // ── PanelCobro (reutilizable: ficha de cliente y Cobros pendientes en Caja) ──
 // Unifica "cobro en efectivo" + "pago parcial" en un solo flujo: el monto viene
 // precargado con el saldo total (un solo click salda todo), y se puede editar para un pago parcial.
@@ -4149,7 +4195,7 @@ function MovimientosCards({cliente,prods,pedidos,diasMora,acciones}){
             <div style={{minWidth:0}}>
               {pago?(
                 <>
-                  <div style={{fontSize:14,fontWeight:700,color:GR,whiteSpace:"nowrap"}}>Pago recibido</div>
+                  <div style={{fontSize:14,fontWeight:700,color:GR,whiteSpace:"nowrap"}}>{m.medioPago===MEDIO_NC?"Nota de crédito":"Pago recibido"}</div>
                   <div style={{fontSize:12,color:MU,overflowWrap:"break-word"}}>{m.medioPago||"Efectivo"}{m.nota?` · ${m.nota}`:""}</div>
                   {acciones&&acciones.onDeshacer&&<div style={{marginTop:6}}><button onClick={()=>acciones.onDeshacer(m)} style={{...btnAcc,background:RE+"11",color:"#C62828",borderColor:RE+"33"}}>Deshacer pago</button></div>}
                 </>
@@ -4341,6 +4387,7 @@ function CuentaCorriente({cliente,onUpdate,diasMora,prods,pedidos,setProds,setPe
           ):(
             <PanelCobro cliente={cliente} onUpdate={onUpdate} onDone={()=>setShowPago(false)}/>
           )}
+          {!showPago&&<BotonNotaCredito entidad={cliente} onUpdate={onUpdate}/>}
         </>
       )}
 
@@ -5027,7 +5074,7 @@ function filasExportCliente(cliente,prods,pedidos){
   const uni=id=>{const p=(prods||[]).find(x=>x.id===id);return p&&p.envase==="Lata"?"u":"L";};
   return construirMovimientosCliente(cliente,prods,pedidos).map(m=>{
     const base={fecha:m.fecha||"",saldo:m.saldoAcum,cargo:0,pago:0,lineas:[]};
-    if(m.tipo==="pago")return{...base,concepto:"Pago recibido",detalle:[m.medioPago||"Efectivo",m.nota].filter(Boolean).join(" · "),estado:"",pago:m.monto,esPago:true};
+    if(m.tipo==="pago")return{...base,concepto:m.medioPago===MEDIO_NC?"Nota de crédito":"Pago recibido",detalle:(m.medioPago===MEDIO_NC?[m.nota]:[m.medioPago||"Efectivo",m.nota]).filter(Boolean).join(" · "),estado:"",pago:m.monto,esPago:true};
     const estado=m.tipo==="saldo"?(m.pagado?"Cobrado":"Pendiente"):(m.pagado?"Cobrado":m.parcial?"Cobro parcial":"Pendiente");
     if(m.tipo==="saldo")return{...base,concepto:m.ajuste?"Ajuste de saldo":"Saldo anterior",detalle:m.descripcion||"",estado,cargo:m.monto};
     if(m.remitoNro){
@@ -5046,7 +5093,7 @@ function filasExportProveedor(prov,prods){
     const base={fecha:m.fecha||"",saldo:m.saldoAcum,cargo:0,pago:0,lineas:[]};
     if(m.tipo==="pago"){
       const cubre=Array.from(new Set((m.filas||[]).map(c=>etq(c.tipoComprobante,c.numeroComprobante)))).join(", ");
-      return{...base,concepto:"Pago realizado",detalle:[m.medioPago,m.nota,cubre?`Cubrió: ${cubre}`:""].filter(Boolean).join(" · "),estado:"",pago:m.monto,esPago:true};
+      return{...base,concepto:m.medioPago===MEDIO_NC?"Nota de crédito":"Pago realizado",detalle:[m.medioPago===MEDIO_NC?null:m.medioPago,m.nota,cubre?`Cubrió: ${cubre}`:""].filter(Boolean).join(" · "),estado:"",pago:m.monto,esPago:true};
     }
     if(m.tipo==="saldo")return{...base,concepto:m.ajuste?"Ajuste de saldo":"Saldo anterior",detalle:m.descripcion||"",estado:m.pagado?"Pagado":"Pendiente",cargo:m.monto};
     const g=m.grupo;
@@ -5297,7 +5344,7 @@ function MovimientosProveedorCards({proveedor,prods,acciones}){
               <div style={{minWidth:0,flex:1}}>
                 <div style={{fontSize:12,color:pago?GR:MU,fontWeight:pago?700:400}}>{f.d}/{f.m}/{f.a}</div>
                 {pago?(<>
-                  <div style={{fontSize:14,fontWeight:700,color:GR}}>Pago realizado</div>
+                  <div style={{fontSize:14,fontWeight:700,color:GR}}>{m.medioPago===MEDIO_NC?"Nota de crédito":"Pago realizado"}</div>
                   <div style={{fontSize:12,color:MU,overflowWrap:"break-word"}}>{m.medioPago}{m.nota?` · ${m.nota}`:""}</div>
                   {m.filas.length>0&&<button onClick={()=>alternar(m.id)} aria-expanded={abierto} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontSize:12,color:G,fontWeight:600,marginTop:2}}>{abierto?"▲ Ocultar":"▼ Ver"} qué cubrió</button>}
                   {abierto&&<div style={{background:BG,border:`1px solid ${BO}`,borderRadius:8,padding:"6px 10px",marginTop:4}}>
@@ -5398,6 +5445,7 @@ function CuentaCorrienteProveedor({proveedor,onUpdate,prods,acciones}){
           ):(
             <PanelPagoProveedor proveedor={proveedor} onUpdate={onUpdate} onDone={()=>setShowPago(false)}/>
           )}
+          {!showPago&&<BotonNotaCredito entidad={proveedor} esProveedor onUpdate={onUpdate}/>}
         </>
       )}
       <div style={{display:"flex",gap:8,marginBottom:8}}><ExportarMovimientos tipo="proveedor" entidad={proveedor} prods={prods}/></div>
@@ -8603,13 +8651,13 @@ function Metricas({clientes,prods,pedidos}){
     const map={};
     meses.forEach(m=>map[m.key]=0);
     todasSinFiltro.forEach(v=>{
-      if(!v.pagado)return;
+      if(!v.pagado||v.medioPago===MEDIO_NC)return;
       const key=(v.fechaCobro||v.fecha||"").slice(0,7);
       if(key in map)map[key]+=v.monto||0;
     });
     // También cuenta lo cobrado de saldos anteriores: es plata que entró aunque la venta sea de otro sistema
     clientes.forEach(c=>(c.saldosAnteriores||[]).forEach(x=>{
-      if(!x.pagado)return;
+      if(!x.pagado||x.medioPago===MEDIO_NC)return;
       const key=(x.fechaCobro||x.fecha||"").slice(0,7);
       if(key in map)map[key]+=Number(x.monto)||0;
     }));
@@ -11479,10 +11527,10 @@ const ETQ_COMP_COMPRA=(tipo,numero)=>`${tipo==="factura"?"Factura":tipo==="remit
 function pagosSinNumerar(clientes,proveedores,movs){
   const ya=new Set();(movs||[]).forEach(m=>{[m.id,m.cobroId,m.pagoRef,...(m.aplicaciones||[]).map(a=>a.ref)].forEach(x=>{if(x)ya.add(x);});});
   const out=[];
-  (clientes||[]).forEach(c=>(c.cobros||[]).forEach(cb=>{if(tsDeId(cb.id)>RECIBOS_DESDE&&!ya.has(cb.id))out.push({ts:tsDeId(cb.id),tipo:"cobranza",entidad:c,cobro:cb});}));
+  (clientes||[]).forEach(c=>(c.cobros||[]).forEach(cb=>{if(cb.medioPago!==MEDIO_NC&&tsDeId(cb.id)>RECIBOS_DESDE&&!ya.has(cb.id))out.push({ts:tsDeId(cb.id),tipo:"cobranza",entidad:c,cobro:cb});}));
   (proveedores||[]).forEach(pr=>{
     const g=new Map();
-    [...(pr.compras||[]),...(pr.saldosAnteriores||[])].forEach(r=>{if(r.pagado&&r.pagoId&&(r.pagoTs||0)>RECIBOS_DESDE&&!ya.has(r.pagoId)){if(!g.has(r.pagoId))g.set(r.pagoId,[]);g.get(r.pagoId).push(r);}});
+    [...(pr.compras||[]),...(pr.saldosAnteriores||[])].forEach(r=>{if(r.pagado&&r.medioPago!==MEDIO_NC&&r.pagoId&&(r.pagoTs||0)>RECIBOS_DESDE&&!ya.has(r.pagoId)){if(!g.has(r.pagoId))g.set(r.pagoId,[]);g.get(r.pagoId).push(r);}});
     g.forEach((rows,pagoId)=>out.push({ts:Math.min(...rows.map(r=>r.pagoTs||0)),tipo:"pago",entidad:pr,pagoId,rows}));
   });
   return out.sort((a,b)=>a.ts-b.ts);
@@ -11491,10 +11539,10 @@ function pagosSinNumerar(clientes,proveedores,movs){
 function pagosAnterioresSinRegistrar(clientes,proveedores,movs){
   const ya=new Set();(movs||[]).forEach(m=>{[m.id,m.cobroId,m.pagoRef,...(m.aplicaciones||[]).map(a=>a.ref)].forEach(x=>{if(x)ya.add(x);});});
   const out=[];
-  (clientes||[]).forEach(c=>(c.cobros||[]).forEach(cb=>{if(tsDeId(cb.id)<=RECIBOS_DESDE&&!ya.has(cb.id))out.push({tipo:"cobranza",entidad:c,cobro:cb});}));
+  (clientes||[]).forEach(c=>(c.cobros||[]).forEach(cb=>{if(cb.medioPago!==MEDIO_NC&&tsDeId(cb.id)<=RECIBOS_DESDE&&!ya.has(cb.id))out.push({tipo:"cobranza",entidad:c,cobro:cb});}));
   (proveedores||[]).forEach(pr=>{
     const g=new Map();
-    [...(pr.compras||[]),...(pr.saldosAnteriores||[])].forEach(r=>{if(r.pagado&&!r.pagoId&&!(r.cobroId&&ya.has(r.cobroId))){const k=[r.fechaPago||r.fecha||"",r.medioPago||"",r.nota||"",r.echeqId||""].join("|");if(!g.has(k))g.set(k,[]);g.get(k).push(r);}});
+    [...(pr.compras||[]),...(pr.saldosAnteriores||[])].forEach(r=>{if(r.pagado&&r.medioPago!==MEDIO_NC&&!r.pagoId&&!(r.cobroId&&ya.has(r.cobroId))){const k=[r.fechaPago||r.fecha||"",r.medioPago||"",r.nota||"",r.echeqId||""].join("|");if(!g.has(k))g.set(k,[]);g.get(k).push(r);}});
     g.forEach(rows=>out.push({tipo:"pago",entidad:pr,rows}));
   });
   return out;
