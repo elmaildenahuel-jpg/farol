@@ -446,7 +446,7 @@ const RUBROS=["Kiosco","Despensa","Almacén","Pizzería","Autoservicio","Bar","P
 const ZONAS=["CABA Centro","CABA Norte","CABA Sur","GBA Norte","GBA Sur","GBA Oeste","GBA Este"];
 const ESTADOS_P=["Por contactar","Contactado","En negociación","Descartado"];
 const ENVASES=["PET","Barril","Lata"];
-const APP_BUILD="2-dic-2026 · 11:00";
+const APP_BUILD="11-dic-2026 · 12:00";
 // Categorías de producto (cerveza, fernet, etc.): la lista se edita en Configuración y cada producto guarda su categoría como texto.
 const CATEGORIAS_INIT=["Cerveza","Fernet","Otros"];
 const SIN_CATEGORIA="Sin categoría";
@@ -3663,17 +3663,29 @@ function SpeechPicker({open,onClose,speeches,telefono,nombre}){
  
 // ── Nota de crédito (cliente o proveedor): resta de la cuenta corriente, aplicada a los comprobantes más viejos ──
 const MEDIO_NC="Nota de crédito";
-function PanelNotaCredito({entidad,esProveedor,onUpdate,onDone}){
+function PanelNotaCredito({entidad,esProveedor,onUpdate,onDone,prods,setProds}){
   const saldo=esProveedor?saldoProveedor(entidad):saldoCliente(entidad);
   const[monto,setMonto]=useState("");
   const[fecha,setFecha]=useState(hoyISO());
   const[nro,setNro]=useState("");
   const[motivo,setMotivo]=useState("");
-  const excede=(Number(monto)||0)>saldo+0.005;
-  const montoNum=Math.min(R2(Number(monto)||0),Math.max(0,saldo));
+  // Productos devueltos (opcional): vuelven al stock (cliente) o salen del stock (proveedor)
+  const[items,setItems]=useState([]);
+  const itemsOk=items.filter(i=>i.productoId&&Number(i.cantidad)>0);
+  const sumaItems=R2(itemsOk.reduce((a,i)=>a+(Number(i.monto)||0),0));
+  const upd=(id,c,v)=>setItems(prev=>prev.map(i=>i.id===id?{...i,[c]:v}:i));
+  const total=monto!==""?Number(monto)||0:sumaItems;
+  const excede=total>saldo+0.005;
+  const montoNum=Math.min(R2(total),Math.max(0,saldo));
   const confirmar=()=>{
     if(!montoNum||montoNum<=0)return;
-    const nota=`Nota de crédito${nro.trim()?" N° "+nro.trim():""}${motivo.trim()?" · "+motivo.trim():""}`;
+    const detItems=itemsOk.map(i=>{const pr=(prods||[]).find(x=>x.id===i.productoId);return`${Number(i.cantidad)}${pr&&pr.envase==="Lata"?"u":"L"} ${pr?nombreProdEnvase(pr):i.productoId}`;}).join(", ");
+    const nota=`Nota de crédito${nro.trim()?" N° "+nro.trim():""}${motivo.trim()?" · "+motivo.trim():""}${detItems?" · Devolución: "+detItems:""}`;
+    if(itemsOk.length&&setProds){
+      const mov={};itemsOk.forEach(i=>{mov[i.productoId]=(mov[i.productoId]||0)+Number(i.cantidad);});
+      const signo=esProveedor?-1:1;
+      setProds(prev=>prev.map(x=>mov[x.id]?{...x,stock:Math.round(((Number(x.stock)||0)+signo*mov[x.id])*100)/100}:x));
+    }
     onUpdate(esProveedor?aplicarPagoAProveedor(entidad,montoNum,{medioPago:MEDIO_NC,nota,fecha}):aplicarCobroACliente(entidad,montoNum,{medioPago:MEDIO_NC,nota,fecha}));
     onDone&&onDone();
   };
@@ -3681,8 +3693,25 @@ function PanelNotaCredito({entidad,esProveedor,onUpdate,onDone}){
     <div style={{background:"#fff",border:`1px solid ${AM}66`,borderRadius:10,padding:14}}>
       <div style={{fontSize:15,fontWeight:700,color:CR,marginBottom:4}}>📝 Nota de crédito {esProveedor?"del proveedor":"al cliente"}</div>
       <div style={{fontSize:13,color:MU,marginBottom:10,lineHeight:1.4}}>Resta de la cuenta corriente, aplicándose a los comprobantes más viejos. No cuenta como plata {esProveedor?"pagada":"cobrada"}.</div>
+      {prods&&setProds&&(
+        <div style={{background:BG,border:`1px solid ${BO}`,borderRadius:10,padding:10,marginBottom:10}}>
+          <div style={{fontSize:14,fontWeight:700,color:CR,marginBottom:2}}>Productos de la nota (opcional)</div>
+          <div style={{fontSize:12,color:MU,marginBottom:8}}>{esProveedor?"Se descuentan del stock (devolución al proveedor).":"Vuelven al stock (devolución del cliente)."}</div>
+          {items.map(i=>(
+            <div key={i.id} style={{borderTop:`1px solid ${BO}`,paddingTop:8,marginTop:8}}>
+              <SelectorProducto prods={prods} value={i.productoId} onChange={v=>upd(i.id,"productoId",v)}/>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr auto",gap:8,marginTop:6,alignItems:"end"}}>
+                <div><Lbl t="Cantidad (L / u)"/><input type="number" step="any" inputMode="decimal" value={i.cantidad} onChange={e=>upd(i.id,"cantidad",e.target.value)} placeholder="0"/></div>
+                <div><Lbl t="Importe $ (opcional)"/><input type="number" step="any" inputMode="decimal" value={i.monto} onChange={e=>upd(i.id,"monto",e.target.value)} placeholder="0,00"/></div>
+                <button onClick={()=>setItems(prev=>prev.filter(x=>x.id!==i.id))} aria-label="Quitar producto" style={{padding:"12px 10px",background:"none",border:"none",color:RE,cursor:"pointer"}}>{I.trash}</button>
+              </div>
+            </div>
+          ))}
+          <button onClick={()=>setItems(prev=>[...prev,{id:uid(),productoId:"",cantidad:"",monto:""}])} style={{width:"100%",marginTop:8,padding:"9px 0",borderRadius:8,border:`1px dashed ${AM}88`,background:AM+"0A",color:AM,fontSize:14,fontWeight:700,cursor:"pointer"}}>+ Agregar producto</button>
+        </div>
+      )}
       <div style={{marginBottom:8}}><Lbl t="Importe de la nota de crédito"/>
-        <input type="number" step="any" inputMode="decimal" value={monto} onChange={e=>setMonto(e.target.value)} placeholder={`Deuda actual: ${fmtARS(saldo)}`} autoFocus/>
+        <input type="number" step="any" inputMode="decimal" value={monto} onChange={e=>setMonto(e.target.value)} placeholder={sumaItems>0?`Suma de productos: ${fmtARS(sumaItems)}`:`Deuda actual: ${fmtARS(saldo)}`} autoFocus={!(prods&&setProds)}/>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginBottom:8}}>
         <div><Lbl t="Fecha"/><input type="date" value={fecha} max={hoyISO()} onChange={e=>setFecha(e.target.value||hoyISO())}/></div>
@@ -3698,12 +3727,12 @@ function PanelNotaCredito({entidad,esProveedor,onUpdate,onDone}){
     </div>
   );
 }
-function BotonNotaCredito({entidad,esProveedor,onUpdate}){
+function BotonNotaCredito({entidad,esProveedor,onUpdate,prods,setProds}){
   const[abierto,setAbierto]=useState(false);
   const saldo=esProveedor?saldoProveedor(entidad):saldoCliente(entidad);
   if(saldo<=0)return null;
   return abierto
-    ?<div style={{marginTop:8}}><PanelNotaCredito entidad={entidad} esProveedor={esProveedor} onUpdate={onUpdate} onDone={()=>setAbierto(false)}/></div>
+    ?<div style={{marginTop:8}}><PanelNotaCredito entidad={entidad} esProveedor={esProveedor} onUpdate={onUpdate} prods={prods} setProds={setProds} onDone={()=>setAbierto(false)}/></div>
     :<button onClick={()=>setAbierto(true)} style={{width:"100%",marginTop:8,padding:"11px 0",borderRadius:10,background:AM+"15",color:AM,border:`1px solid ${AM}55`,fontSize:15,fontWeight:700,cursor:"pointer"}}>📝 Nota de crédito</button>;
 }
 
@@ -4387,7 +4416,7 @@ function CuentaCorriente({cliente,onUpdate,diasMora,prods,pedidos,setProds,setPe
           ):(
             <PanelCobro cliente={cliente} onUpdate={onUpdate} onDone={()=>setShowPago(false)}/>
           )}
-          {!showPago&&<BotonNotaCredito entidad={cliente} onUpdate={onUpdate}/>}
+          {!showPago&&<BotonNotaCredito entidad={cliente} onUpdate={onUpdate} prods={prods} setProds={setProds}/>}
         </>
       )}
 
@@ -5445,7 +5474,7 @@ function CuentaCorrienteProveedor({proveedor,onUpdate,prods,acciones}){
           ):(
             <PanelPagoProveedor proveedor={proveedor} onUpdate={onUpdate} onDone={()=>setShowPago(false)}/>
           )}
-          {!showPago&&<BotonNotaCredito entidad={proveedor} esProveedor onUpdate={onUpdate}/>}
+          {!showPago&&<BotonNotaCredito entidad={proveedor} esProveedor onUpdate={onUpdate} prods={prods} setProds={setProds}/>}
         </>
       )}
       <div style={{display:"flex",gap:8,marginBottom:8}}><ExportarMovimientos tipo="proveedor" entidad={proveedor} prods={prods}/></div>
@@ -6263,8 +6292,8 @@ function Pedidos({pedidos,setPedidos,clientes,setClientes,prods,setProds,promo51
     return p?p.id:((prods&&prods[0])?prods[0].id:"");
   },[prods]);
   const lineaVacia=()=>{
-    const prodDefault=(prods||[]).find(x=>x.id===productoDefaultId);
-    return{id:uid(),productoId:productoDefaultId,cantidad:cantidadDefaultParaProd(prodDefault),monto:"",descuentoPct:"",esBono:false};
+    // Sin producto predeterminado: se elige a mano en cada línea
+    return{id:uid(),productoId:"",cantidad:"",monto:"",descuentoPct:"",esBono:false};
   };
   const[showNew,setShowNew]=useState(false);
   const[editandoId,setEditandoId]=useState(null);
@@ -6352,7 +6381,7 @@ function Pedidos({pedidos,setPedidos,clientes,setClientes,prods,setProds,promo51
  
   const totalPedido=lineas.reduce((s,l)=>s+Number(l.monto||0),0);
   const totalLitros=lineas.reduce((s,l)=>s+litrosDeItem(l.cantidad,envaseMap[l.productoId]),0);
-  const lineasValidas=lineas.filter(l=>l.cantidad&&Number(l.cantidad)>0);
+  const lineasValidas=lineas.filter(l=>l.productoId&&l.cantidad&&Number(l.cantidad)>0);
   const clienteSel=clientes.find(c=>c.id===clienteId);
   const promoProgresoSel=clienteSel?progresoPromo51(clienteSel,promo51,prods,pedidos):null;
   const comisionPctSel=clienteSel&&clienteSel.comisionPctDefault?Number(clienteSel.comisionPctDefault):0;
@@ -6425,6 +6454,21 @@ function Pedidos({pedidos,setPedidos,clientes,setClientes,prods,setProds,promo51
     setRemitoModal({id:pedidoId,nuevo:true});
   };
  
+  // Eliminar un pedido ya entregado: también saca sus ventas de la cuenta corriente del cliente (y puede devolver el stock)
+  const eliminarPedidoEntregado=ped=>{
+    if(!window.confirm("¿Eliminar este pedido entregado? Se borra también la venta de la cuenta corriente del cliente."))return;
+    setClientes(prev=>prev.map(c=>{
+      const ids=new Set((c.ventas||[]).filter(v=>v.pedidoId===ped.id).map(v=>v.id));
+      if(!ids.size)return c;
+      let crece=true;while(crece){crece=false;(c.ventas||[]).forEach(v=>{if(!ids.has(v.id)&&v._origenId&&ids.has(v._origenId)){ids.add(v.id);crece=true;}});}
+      return{...c,ventas:(c.ventas||[]).filter(v=>!ids.has(v.id))};
+    }));
+    if(ped.stockDescontado&&window.confirm("¿Devolver al stock los productos de este pedido?")){
+      const dev={};(ped.lineas||[]).forEach(l=>{if(l.productoId)dev[l.productoId]=(dev[l.productoId]||0)+(Number(l.cantidad)||0);});
+      setProds(prev=>prev.map(x=>dev[x.id]?{...x,stock:Math.round(((Number(x.stock)||0)+dev[x.id])*100)/100}:x));
+    }
+    setPedidos(prev=>prev.filter(x=>x.id!==ped.id));
+  };
   const pendientes=pedidos.filter(p=>p.estado==="pendiente").sort((a,b)=>a.fechaEntrega.localeCompare(b.fechaEntrega));
   const entregadosTodos=pedidos.filter(p=>p.estado==="entregado").sort((a,b)=>b.fechaEntrega.localeCompare(a.fechaEntrega));
   const[histAbierto,setHistAbierto]=useState(false);
@@ -6631,7 +6675,7 @@ function Pedidos({pedidos,setPedidos,clientes,setClientes,prods,setProds,promo51
                 <button onClick={()=>setRemitoModal({id:p.id,nuevo:false})} disabled={generandoRemitoId===p.id} title="Remito en PDF" style={{padding:8,background:"none",border:"none",cursor:generandoRemitoId===p.id?"not-allowed":"pointer",color:MU,flexShrink:0,opacity:generandoRemitoId===p.id?0.6:1}}>
                   {generandoRemitoId===p.id?"...":<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><polyline points="14 3 14 9 20 9"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>}
                 </button>
-                <button onClick={()=>{if(window.confirm("¿Eliminar este registro de pedido entregado? No afecta la venta ya registrada en el cliente."))setPedidos(prev=>prev.filter(x=>x.id!==p.id));}} style={{padding:8,background:"none",border:"none",cursor:"pointer",color:RE,flexShrink:0}}>{I.trash}</button>
+                <button onClick={()=>eliminarPedidoEntregado(p)} style={{padding:8,background:"none",border:"none",cursor:"pointer",color:RE,flexShrink:0}}>{I.trash}</button>
               </div>
             );
           })}
