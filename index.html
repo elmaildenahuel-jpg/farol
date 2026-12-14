@@ -446,7 +446,7 @@ const RUBROS=["Kiosco","Despensa","Almacén","Pizzería","Autoservicio","Bar","P
 const ZONAS=["CABA Centro","CABA Norte","CABA Sur","GBA Norte","GBA Sur","GBA Oeste","GBA Este"];
 const ESTADOS_P=["Por contactar","Contactado","En negociación","Descartado"];
 const ENVASES=["PET","Barril","Lata"];
-const APP_BUILD="11-dic-2026 · 12:00";
+const APP_BUILD="14-dic-2026 · 09:40";
 // Categorías de producto (cerveza, fernet, etc.): la lista se edita en Configuración y cada producto guarda su categoría como texto.
 const CATEGORIAS_INIT=["Cerveza","Fernet","Otros"];
 const SIN_CATEGORIA="Sin categoría";
@@ -5424,7 +5424,7 @@ function MovimientosProveedorCards({proveedor,prods,acciones}){
 }
 
 // ── CuentaCorrienteProveedor ────────────────────────────────────────
-function CuentaCorrienteProveedor({proveedor,onUpdate,prods,acciones}){
+function CuentaCorrienteProveedor({proveedor,onUpdate,prods,setProds,acciones}){
   const[pedirPago,setPedirPago]=useState(null);
   const[showHistorial,setShowHistorial]=useState(false);
   const[showPago,setShowPago]=useState(false);
@@ -5571,7 +5571,7 @@ function DetalleProveedor({proveedor,onUpdate,onDelete,prods,setProds,impuestos,
           <FormCompra prods={prods} marcas={marcas} impuestos={impuestos} historial={proveedor.compras} initialRows={grupoEditando.rows} labelGuardar="Guardar cambios" onCancel={()=>setEditandoKey(null)} onSave={comp=>guardarEdicion(grupoEditando,comp)}/>
         </div>
       )}
-      <CuentaCorrienteProveedor proveedor={proveedor} onUpdate={onUpdate} prods={prods} acciones={{onImprimir:g=>setImpComp({proveedor,grupo:g,prods,nuevo:false}),onEditar:k=>setEditandoKey(k),onEliminar:k=>setBorrandoKey(k)}}/>
+      <CuentaCorrienteProveedor proveedor={proveedor} onUpdate={onUpdate} prods={prods} setProds={setProds} acciones={{onImprimir:g=>setImpComp({proveedor,grupo:g,prods,nuevo:false}),onEditar:k=>setEditandoKey(k),onEliminar:k=>setBorrandoKey(k)}}/>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
         <span style={{fontSize:16,fontWeight:600,color:CR}}>Compras</span>
         <span style={{fontSize:14,color:MU}}>Total: {fmtARS(total)}</span>
